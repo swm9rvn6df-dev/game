@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="DESTRUCTION LAB" />
+  <title>DESTRUCTION LAB</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #11161d; font-family: -apple-system, sans-serif; }
+    #canvas-container { width: 100%; height: 100%; position: fixed; inset: 0; }
+    .top-bar { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
+    .title-badge { background: rgba(15, 20, 28, 0.8); border: 1px solid rgba(255,255,255,0.15); color: #fff; padding: 8px 12px; border-radius: 12px; font-weight: 700; font-size: 13px; }
+    .title-badge span { color: #ff6b35; }
+    .actions { display: flex; gap: 6px; pointer-events: auto; }
+    .btn { background: rgba(15, 20, 28, 0.85); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 10px 12px; border-radius: 12px; font-size: 12px; font-weight: 700; }
+    .btn.active { background: #ff6b35; border-color: #ff8c61; }
+    .controls { position: fixed; bottom: max(20px, env(safe-area-inset-bottom)); left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-end; z-index: 10; pointer-events: none; }
+    .control-group { display: flex; gap: 10px; pointer-events: auto; }
+    .ctrl-btn { width: 66px; height: 66px; border-radius: 16px; background: rgba(20, 26, 36, 0.78); border: 1.5px solid rgba(255,255,255,0.25); color: #fff; font-size: 20px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .ctrl-btn small { font-size: 9px; margin-top: 2px; }
+    .ctrl-btn.pressed { background: #ff6b35; transform: scale(0.95); }
+    .pedal-gas { height: 80px; background: rgba(34, 139, 87, 0.55); }
+    .pedal-brake { height: 66px; background: rgba(180, 45, 45, 0.55); }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div class="top-bar">
+    <div class="title-badge">DESTRUCTION <span>LAB</span></div>
+    <div class="actions">
+      <button class="btn" id="btn-slowmo">SLOW-MO</button>
+      <button class="btn" id="btn-cam">КАМЕРА</button>
+      <button class="btn" id="btn-reset">СБРОС</button>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="control-group">
+      <div class="ctrl-btn" id="btn-left">◀<small>ВЛЕВО</small></div>
+      <div class="ctrl-btn" id="btn-right">▶<small>ВПРАВО</small></div>
+    </div>
+    <div class="control-group">
+      <div class="ctrl-btn pedal-brake" id="btn-brake">▼<small>НАЗАД</small></div>
+      <div class="ctrl-btn pedal-gas" id="btn-gas">▲<small>ГАЗ</small></div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com",
+        "three/addons/": "https://unpkg.com",
+        "cannon-es": "https://unpkg.com"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import * as CANNON from 'cannon-es';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x18202c);
+    scene.fog = new THREE.FogExp2(0x18202c, 0.008);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 300);
+    camera.position.set(0, 8, 18);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.enabled = false;
+
+    scene.add(new THREE.HemisphereLight(0xddeeff, 0x2b333e, 0.9));
+    const dirLight = new THREE.DirectionalLight(0xfff4e6, 1.8);
+    dirLight.position.set(25, 45, 25);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    scene.add(dirLight);
+
+    const world = new CANNON.World();
+    world.gravity.set(0, -14, 0);
+    world.broadphase = new CANNON.SAPBroadphase(world);
+    world.allowSleep = true;
+
+    const defaultMat = new CANNON.Material('default');
+    world.addContactMaterial(new CANNON.ContactMaterial(defaultMat, defaultMat, { friction: 0.45, restitution: 0.18 }));
+
+    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshStandardMaterial({ color: 0x252d38, roughness: 0.85 }));
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    const grid = new THREE.GridHelper(180, 60, 0xff6b35, 0x364152);
+    grid.position.y = 0.01;
+    scene.add(grid);
+
+    const groundBody = new CANNON.Body({ mass: 0, material: defaultMat });
+    groundBody.addShape(new CANNON.Plane());
+    groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+    world.addBody(groundBody);
+
+    // Трамплин
+    const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.5, 7), new THREE.MeshStandardMaterial({ color: 0xff6b35 }));
+    rampMesh.position.set(0, 0.7, -8);
+    rampMesh.rotation.x = 0.24;
+    rampMesh.castShadow = true;
+    scene.add(rampMesh);
+    const rampBody = new CANNON.Body({ mass: 0, material: defaultMat });
+    rampBody.addShape(new CANNON.Box(new CANNON.Vec3(2.75, 0.25, 3.5)));
+    rampBody.position.set(0, 0.7, -8);
+    rampBody.quaternion.setFromEuler(0.24, 0, 0);
+    world.addBody(rampBody);
+
+    let dynamicObjects = [];
+    const mats = {
+      concrete: new THREE.MeshStandardMaterial({ color: 0x8f98a3, roughness: 0.75 }),
+      steel: new THREE.MeshStandardMaterial({ color: 0xd9534f, roughness: 0.35, metalness: 0.6 }),
+      glass: new THREE.MeshStandardMaterial({ color: 0x66d9ff, roughness: 0.1, transparent: true, opacity: 0.55 })
+    };
+
+    function spawnBlock(x, y, z, w, h, d, mass, type) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats[type]);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      const body = new CANNON.Body({ mass, material: defaultMat, linearDamping: 0.05, angularDamping: 0.1 });
+      body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)));
+      body.position.set(x, y, z);
+      world.addBody(body);
+      dynamicObjects.push({ mesh, body });
+    }
+
+    let carBody, carMesh;
+    function createCar() {
+      if (carMesh) scene.remove(carMesh);
+      if (carBody) world.removeBody(carBody);
+
+      carMesh = new THREE.Group();
+      const bodyM = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 4.0), new THREE.MeshStandardMaterial({ color: 0xf5b041, roughness: 0.3, metalness: 0.4 }));
+      bodyM.castShadow = true;
+      carMesh.add(bodyM);
+
+      const cabM = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 2.0), new THREE.MeshStandardMaterial({ color: 0x1c2833, roughness: 0.2 }));
+      cabM.position.set(0, 0.7, -0.2);
+      carMesh.add(cabM);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 14);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+      [[-1.05,-0.35,-1.3],[1.05,-0.35,-1.3],[-1.05,-0.35,1.3],[1.05,-0.35,1.3]].forEach(p => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(...p);
+        carMesh.add(w);
+      });
+      scene.add(carMesh);
+
+      carBody = new CANNON.Body({ mass: 45, material: defaultMat, linearDamping: 0.22, angularDamping: 0.55 });
+      carBody.addShape(new CANNON.Box(new CANNON.Vec3(1.05, 0.425, 2.0)), new CANNON.Vec3(0, 0.15, 0));
+      carBody.position.set(0, 1.2, 14);
+      world.addBody(carBody);
+    }
+
+    function buildLevel() {
+      dynamicObjects.forEach(o => { scene.remove(o.mesh); world.removeBody(o.body); });
+      dynamicObjects = [];
+
+      for (let r = 0; r < 4; r++)
+        for (let c = -2; c <= 2; c++)
+          spawnBlock(c * 1.1, 0.6 + r * 1.1, -18, 1.02, 1.02, 0.25, 0.6, 'glass');
+
+      for (let r = 0; r < 7; r++)
+        for (let c = -1; c <= 1; c++)
+          spawnBlock(c * 1.45, 0.75 + r * 1.35, -28, 1.35, 1.25, 1.35, 2.2, (r === 3 || r === 6) ? 'steel' : 'concrete');
+
+      for (let r = 0; r < 4; r++) {
+        const cnt = 4 - r;
+        for (let i = 0; i < cnt; i++)
+          spawnBlock(9 + (i - cnt / 2) * 1.35, 0.7 + r * 1.25, -12, 1.25, 1.2, 1.25, 1.5, 'concrete');
+      }
+      createCar();
+    }
+    buildLevel();
+
+    const input = { gas: false, brake: false, left: false, right: false };
+    function bindBtn(id, key) {
+      const el = document.getElementById(id);
+      const on = (e) => { e.preventDefault(); input[key] = true; el.classList.add('pressed'); };
+      const off = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('pressed'); };
+      el.addEventListener('touchstart', on, { passive: false });
+      el.addEventListener('touchend', off, { passive: false });
+      el.addEventListener('mousedown', on);
+      el.addEventListener('mouseup', off);
+    }
+    bindBtn('btn-gas', 'gas');
+    bindBtn('btn-brake', 'brake');
+    bindBtn('btn-left', 'left');
+    bindBtn('btn-right', 'right');
+
+    let timeScale = 1.0, freeCam = false;
+    document.getElementById('btn-slowmo').onclick = (e) => {
+      timeScale = timeScale === 1.0 ? 0.22 : 1.0;
+      e.target.classList.toggle('active', timeScale < 1.0);
+    };
+Используйте код с осторожностью.
+document.getElementById('btn-cam').onclick = (e) => {
+freeCam = !freeCam;
+controls.enabled = freeCam;
+e.target.classList.toggle('active', freeCam);
+};
+document.getElementById('btn-reset').onclick = buildLevel;
+const clock = new THREE.Clock();
+function animate() {
+requestAnimationFrame(animate);
+const dt = Math.min(clock.getDelta(), 0.05);
+if (carBody && carBody.position.y < 1.8) {
+const fwd = new CANNON.Vec3(0, 0, -1);
+carBody.quaternion.vmult(fwd, fwd);
+if (input.gas) carBody.applyForce(fwd.scale(1250), carBody.position);
+if (input.brake) carBody.applyForce(fwd.scale(-900), carBody.position);
+const spd = carBody.velocity.length();
+if (spd > 0.6) {
+const dir = input.brake && !input.gas ? -1 : 1;
+if (input.left) carBody.angularVelocity.y = 2.1 * dir;
+if (input.right) carBody.angularVelocity.y = -2.1 * dir;
+}
+}
+world.step(1 / 60, dt * timeScale, 4);
+if (carMesh && carBody) {
+carMesh.position.copy(carBody.position);
+carMesh.quaternion.copy(carBody.quaternion);
+}
+dynamicObjects.forEach(o => {
+o.mesh.position.copy(o.body.position);
+o.mesh.quaternion.copy(o.body.quaternion);
+});
+if (!freeCam && carMesh) {
+const off = new THREE.Vector3(0, 5.2, 10.5).applyQuaternion(carMesh.quaternion);
+const tgt = carMesh.position.clone().add(off);
+tgt.y = Math.max(2.2, tgt.y);
+camera.position.lerp(tgt, 0.12);
+camera.lookAt(carMesh.position.clone().add(new THREE.Vector3(0, 1.2, 0)));
+} else {
+controls.update();
+}
+renderer.render(scene, camera);
+}
+window.onresize = () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+};
+animate();
